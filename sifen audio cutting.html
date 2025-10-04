@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Audio Cutter — Sifen addis app</title>
+<h1>this is my first audio cutter app</h1>
+<style>
+  :root{
+    --bg:#0f1724; --panel:#0b1220; --muted:#93a0b3; --accent:#6ee7b7; --accent2:#60a5fa;
+    --radius:10px; --gap:12px; --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);font-family:var(--font);color:#e6eef6}
+  .app{max-width:1100px;margin:28px auto;padding:18px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  .header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .controls{display:flex;gap:8px;align-items:center}
+  .file-label{background:var(--panel);padding:8px 12px;border-radius:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.03)}
+  .btn{height:40px;min-width:40px;padding:8px;border-radius:8px;background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);border:1px solid rgba(255,255,255,0.03);cursor:pointer}
+  .btn:active{transform:translateY(1px)}
+  .main{display:flex;gap:16px;align-items:flex-start}
+  .wave-panel{flex:1;position:relative;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.00));padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03)}
+  canvas.wave{width:100%;height:160px;display:block;border-radius:6px;background:linear-gradient(180deg,#081124,#071018)}
+  .selection{position:absolute;top:10px;left:0;height:160px;pointer-events:none}
+  .selection-range{position:absolute;top:0;height:100%;pointer-events:auto;border-radius:6px;background:linear-gradient(90deg, rgba(96,165,250,0.10), rgba(110,231,183,0.06));border:1px solid rgba(255,255,255,0.03);cursor:grab}
+  .selection-range:active{cursor:grabbing}
+  .handle{position:absolute;top:-6px;width:14px;height:172px;transform:translateX(-50%);pointer-events:auto;cursor:ew-resize;display:flex;align-items:center;justify-content:center}
+  .handle:before{content:"";width:8px;height:36px;border-radius:6px;background:linear-gradient(180deg,var(--accent),var(--accent2));box-shadow:0 6px 18px rgba(0,0,0,0.6);border:1px solid rgba(255,255,255,0.06)}
+  .timeline{position:absolute;left:10px;right:10px;bottom:6px;height:22px;display:flex;align-items:center;color:var(--muted);font-size:12px;user-select:none}
+  .side{width:260px;display:flex;flex-direction:column;gap:12px}
+  .export-btn{height:46px;border-radius:10px;background:linear-gradient(90deg,var(--accent),var(--accent2));color:#042028;border:none;cursor:pointer;font-weight:600}
+  .format{height:46px;border-radius:10px;background:var(--panel);border:1px solid rgba(255,255,255,0.03);padding:8px;color:var(--muted)}
+  .status{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;margin-top:12px}
+  .time-bubble{position:absolute;bottom:44px;transform:translateX(-50%);background:var(--panel);padding:6px 10px;font-size:12px;color:var(--muted);border-radius:8px;border:1px solid rgba(255,255,255,0.03);white-space:nowrap;box-shadow:0 8px 22px rgba(2,6,23,0.6)}
+  @media(max-width:920px){.main{flex-direction:column}.side{width:100%}.canvas{height:120px}}
+</style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Audio cutter">
+    <div class="header">
+      <div class="controls">
+        <label class="file-label">
+          <input id="fileInput" type="file" accept="audio/*" style="display:none">
+          📁 Upload audio
+        </label>
+        <button id="playBtn" class="btn" title="Play selection">▶</button>
+        <button id="stopBtn" class="btn" title="Stop">⏹</button>
+        <button id="zoomIn" class="btn" title="Zoom in">+</button>
+        <button id="zoomOut" class="btn" title="Zoom out">−</button>
+      </div>
+      <div class="controls">
+        <div id="timeLabel" class="muted" style="color:var(--muted)">00:00 / 00:00</div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="wave-panel">
+        <canvas class="wave" id="waveCanvas"></canvas>
+
+        <div class="selection" id="selection" aria-hidden="true">
+          <div class="selection-range" id="selRange" style="left:0;width:100%"></div>
+          <div class="handle" id="startHandle" style="left:0"></div>
+          <div class="handle" id="endHandle" style="left:100%"></div>
+        </div>
+
+        <div class="time-bubble" id="timeBubble" style="display:none">0.00s</div>
+
+        <div class="timeline" id="timeline"></div>
+      </div>
+
+      <aside class="side">
+        <div style="display:flex;gap:8px">
+          <select id="format" class="format">
+            <option value="wav">WAV</option>
+          </select>
+          <button id="exportBtn" class="export-btn">Export</button>
+        </div>
+
+        <div style="background:rgba(255,255,255,0.02);padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03)">
+          <div style="font-size:13px;color:var(--muted)">Instructions</div>
+          <ul style="margin:8px 0 0 16px;color:var(--muted);font-size:13px">
+            <li>Upload audio</li>
+            <li>Drag the left/right handles to choose the cut range</li>
+            <li>Play selection, then Export → WAV</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+
+    <div class="status">
+      <div id="statusMsg">No file loaded</div>
+      <div id="selectionTime" class="muted">Start: 0.00s • End: 0.00s</div>
+    </div>
+  </div>
+
+<script>
+/* ======= Audio Cutter — Inline JS ======= */
+/* Handles: upload, waveform drawing, dragging handles, playing selection, export WAV */
+
+const fileInput = document.getElementById('fileInput');
+const waveCanvas = document.getElementById('waveCanvas');
+const ctx = waveCanvas.getContext('2d');
+const sel = document.getElementById('selection');
+const selRange = document.getElementById('selRange');
+const startHandle = document.getElementById('startHandle');
+const endHandle = document.getElementById('endHandle');
+const playBtn = document.getElementById('playBtn');
+const stopBtn = document.getElementById('stopBtn');
+const exportBtn = document.getElementById('exportBtn');
+const statusMsg = document.getElementById('statusMsg');
+const selectionTime = document.getElementById('selectionTime');
+const timeLabel = document.getElementById('timeLabel');
+const timeBubble = document.getElementById('timeBubble');
+const zoomIn = document.getElementById('zoomIn');
+const zoomOut = document.getElementById('zoomOut');
+
+let audioCtx = null;
+let audioBuffer = null;
+let sourceNode = null;
+
+let dpr = window.devicePixelRatio || 1;
+let animFrame = null;
+
+/* Selection times in seconds */
+let startTime = 0;
+let endTime = 0;
+
+/* For dragging */
+let dragging = null;
+let dragOffsetX = 0;
+
+/* Zoom (1 = full) — not a real zoom implementation but scales waveform samples shown */
+let zoom = 1; // future expansion
+
+/* Playhead animation */
+let playing = false;
+let playStartTimestamp = 0;
+let playStartOffset = 0;
+
+function secsToMMSS(s){
+  if (!isFinite(s)) s = 0;
+  const mm = Math.floor(s/60).toString().padStart(2,'0');
+  const ss = Math.floor(s%60).toString().padStart(2,'0');
+  return mm+':'+ss;
+}
+
+function formatSeconds(s){
+  return (Math.round(s*100)/100).toFixed(2) + 's';
+}
+
+/* Resize canvas correctly for high-DPI */
+function resizeCanvas(){
+  const rect = waveCanvas.getBoundingClientRect();
+  waveCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  waveCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  waveCanvas.style.width = rect.width + 'px';
+  waveCanvas.style.height = rect.height + 'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  drawWaveform();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+/* Load audio file */
+document.querySelector('.file-label').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  statusMsg.textContent = 'Loading...';
+  try {
+    const ab = await file.arrayBuffer();
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioBuffer = await audioCtx.decodeAudioData(ab);
+    startTime = 0;
+    endTime = audioBuffer.duration;
+    updateStatus();
+    resizeCanvas();
+    drawWaveform();
+    statusMsg.textContent = 'Loaded: ' + file.name;
+  } catch (err){
+    console.error(err);
+    statusMsg.textContent = 'Failed to load audio';
+  }
+});
+
+/* Draw waveform (simple peak per pixel) */
+function drawWaveform(){
+  const W = Math.floor(waveCanvas.clientWidth);
+  const H = Math.floor(waveCanvas.clientHeight);
+  ctx.clearRect(0, 0, W, H);
+
+  // background gradient
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#071018');
+  g.addColorStop(1,'#04101a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+
+  if (!audioBuffer) {
+    // idle text
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Upload an audio file to see waveform', W/2, H/2);
+    updateSelectionUI();
+    return;
+  }
+
+  const channelData = audioBuffer.getChannelData(0);
+  const sampleRate = audioBuffer.sampleRate;
+  // how many audio samples per canvas pixel
+  const samplesPerPixel = Math.max(1, Math.floor(channelData.length / W / zoom));
+  const mid = H/2;
+
+  ctx.fillStyle = '#60a5fa';
+  // draw vertical bars
+  for (let x = 0; x < W; x++){
+    const start = Math.floor(x * samplesPerPixel);
+    let min = 1.0, max = -1.0;
+    const end = Math.min(channelData.length, start + samplesPerPixel);
+    for (let i = start; i < end; i++){
+      const v = channelData[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const yTop = mid + min * mid;
+    const yBottom = mid + max * mid;
+    const h = Math.max(1, yBottom - yTop);
+    ctx.fillRect(x, yTop, 1, h);
+  }
+
+  updateSelectionUI();
+}
+
+/* Update selection DOM positions based on startTime/endTime */
+function updateSelectionUI(){
+  const rect = waveCanvas.getBoundingClientRect();
+  const width = rect.width;
+  const duration = audioBuffer ? audioBuffer.duration : 1;
+  const leftPx = (startTime / duration) * width;
+  const rightPx = (endTime / duration) * width;
+  const selWidth = Math.max(2, rightPx - leftPx);
+
+  sel.style.left = rect.left + 'px'; // absolute anchor — not necessary but keep stable
+  // actually position children relative to canvas:
+  const canvasOffset = waveCanvas.getBoundingClientRect();
+  const relLeft = leftPx + canvasOffset.left - canvasOffset.left; // = leftPx
+  selRange.style.left = leftPx + 'px';
+  selRange.style.width = selWidth + 'px';
+  startHandle.style.left = leftPx + 'px';
+  endHandle.style.left = rightPx + 'px';
+
+  // update textual status
+  selectionTime.textContent = `Start: ${formatSeconds(startTime)} • End: ${formatSeconds(endTime)}`;
+  timeLabel.textContent = `${secsToMMSS(startTime)} - ${secsToMMSS(endTime)} / ${secsToMMSS(duration)}`;
+}
+
+/* Convert client X -> time */
+function clientXToTime(clientX){
+  const rect = waveCanvas.getBoundingClientRect();
+  const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+  const ratio = x / rect.width;
+  const dur = audioBuffer ? audioBuffer.duration : 0;
+  return ratio * dur;
+}
+
+/* Dragging handles (mouse + touch) */
+function handlePointerDown(e, which){
+  if (!audioBuffer) return;
+  e.preventDefault();
+  dragging = which; // 'start' | 'end' | 'range'
+  if (e.type.startsWith('touch')) {
+    dragOffsetX = e.touches[0].clientX;
+  } else {
+    dragOffsetX = e.clientX;
+  }
+  document.addEventListener('mousemove', handlePointerMove);
+  document.addEventListener('mouseup', handlePointerUp);
+  document.addEventListener('touchmove', handlePointerMove, {passive:false});
+  document.addEventListener('touchend', handlePointerUp);
+  selRange.style.cursor = 'grabbing';
+}
+function handlePointerMove(e){
+  if (!dragging || !audioBuffer) return;
+  e.preventDefault();
+  const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+  const t = clientXToTime(clientX);
+
+  if (dragging === 'start'){
+    startTime = Math.min(t, endTime - 0.05);
+    startTime = Math.max(0, startTime);
+  } else if (dragging === 'end'){
+    endTime = Math.max(t, startTime + 0.05);
+    endTime = Math.min(audioBuffer.duration, endTime);
+  } else if (dragging === 'range'){
+    // move whole range maintaining width
+    const width = endTime - startTime;
+    let center = t;
+    let newStart = center - width/2;
+    let newEnd = center + width/2;
+    if (newStart < 0){ newStart = 0; newEnd = width; }
+    if (newEnd > audioBuffer.duration){ newEnd = audioBuffer.duration; newStart = audioBuffer.duration - width; }
+    startTime = newStart;
+    endTime = newEnd;
+  }
+  updateSelectionUI();
+  showTimeBubble(clientX);
+}
+function handlePointerUp(e){
+  dragging = null;
+  selRange.style.cursor = 'grab';
+  timeBubble.style.display = 'none';
+  document.removeEventListener('mousemove', handlePointerMove);
+  document.removeEventListener('mouseup', handlePointerUp);
+  document.removeEventListener('touchmove', handlePointerMove);
+  document.removeEventListener('touchend', handlePointerUp);
+}
+
+/* Attach events */
+startHandle.addEventListener('mousedown', (e)=>handlePointerDown(e,'start'));
+endHandle.addEventListener('mousedown', (e)=>handlePointerDown(e,'end'));
+selRange.addEventListener('mousedown', (e)=>handlePointerDown(e,'range'));
+startHandle.addEventListener('touchstart', (e)=>handlePointerDown(e,'start'), {passive:false});
+endHandle.addEventListener('touchstart', (e)=>handlePointerDown(e,'end'), {passive:false});
+selRange.addEventListener('touchstart', (e)=>handlePointerDown(e,'range'), {passive:false});
+
+/* Click on waveform to set play cursor or move nearest handle */
+waveCanvas.addEventListener('click', (e)=>{
+  if (!audioBuffer) return;
+  const t = clientXToTime(e.clientX);
+  // if click near a handle (20px), move that handle, else move closest boundary
+  const rect = waveCanvas.getBoundingClientRect();
+  const leftPx = (startTime/audioBuffer.duration)*rect.width;
+  const rightPx = (endTime/audioBuffer.duration)*rect.width;
+  const x = e.clientX - rect.left;
+  if (Math.abs(x - leftPx) < 12) startTime = Math.min(t, endTime - 0.05);
+  else if (Math.abs(x - rightPx) < 12) endTime = Math.max(t, startTime + 0.05);
+  else {
+    // set nearest boundary
+    const distL = Math.abs(x - leftPx), distR = Math.abs(x - rightPx);
+    if (distL < distR) startTime = Math.min(t, endTime - 0.05);
+    else endTime = Math.max(t, startTime + 0.05);
+  }
+  updateSelectionUI();
+});
+
+/* mouse move over canvas -> show time bubble */
+waveCanvas.addEventListener('mousemove', (e)=>{
+  if (!audioBuffer) return;
+  const t = clientXToTime(e.clientX);
+  showTimeBubble(e.clientX, t);
+});
+waveCanvas.addEventListener('mouseleave', ()=> timeBubble.style.display = 'none');
+
+function showTimeBubble(clientX, t){
+  timeBubble.style.display = 'block';
+  if (t === undefined) t = clientXToTime(clientX);
+  timeBubble.textContent = formatSeconds(t);
+  const rect = waveCanvas.getBoundingClientRect();
+  const x = Math.max(8, Math.min(rect.width - 8, clientX - rect.left));
+  timeBubble.style.left = (rect.left + x) + 'px';
+}
+
+/* Play selection */
+playBtn.addEventListener('click', async ()=>{
+  if (!audioBuffer) return;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (playing) return;
+  // Ensure context resumed (user gesture)
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+  sourceNode = audioCtx.createBufferSource();
+  sourceNode.buffer = audioBuffer;
+  sourceNode.connect(audioCtx.destination);
+  sourceNode.onended = () => stopPlayback();
+  sourceNode.start(0, startTime, Math.max(0.01, endTime - startTime));
+  playing = true;
+  playStartTimestamp = performance.now();
+  playStartOffset = startTime;
+  animatePlayhead();
+});
+
+stopBtn.addEventListener('click', ()=> stopPlayback());
+
+function stopPlayback(){
+  if (sourceNode){
+    try { sourceNode.stop(); } catch(e){}
+    sourceNode.disconnect();
+    sourceNode = null;
+  }
+  playing = false;
+  if (animFrame) cancelAnimationFrame(animFrame);
+  drawWaveform(); // redraw removes playhead
+}
+
+/* Draw playhead while playing */
+function animatePlayhead(){
+  drawWaveform();
+  if (!playing || !audioBuffer) return;
+  const elapsed = (performance.now() - playStartTimestamp) / 1000;
+  const cur = playStartOffset + elapsed;
+  // draw playhead line
+  const rect = waveCanvas.getBoundingClientRect();
+  const x = (cur / audioBuffer.duration) * rect.width;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x + 0.5, 0);
+  ctx.lineTo(x + 0.5, rect.height);
+  ctx.strokeStyle = 'rgba(255,80,80,0.9)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+  if (cur >= endTime) { stopPlayback(); return; }
+  animFrame = requestAnimationFrame(animatePlayhead);
+}
+
+/* Export: cut buffer and make WAV */
+exportBtn.addEventListener('click', async ()=>{
+  if (!audioBuffer) { statusMsg.textContent = 'No audio to export'; return; }
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  const sampleRate = audioBuffer.sampleRate;
+  const startSample = Math.max(0, Math.floor(startTime * sampleRate));
+  const endSample = Math.min(audioBuffer.length, Math.floor(endTime * sampleRate));
+  const frameCount = endSample - startSample;
+
+  const numChannels = audioBuffer.numberOfChannels;
+  const newBuf = audioCtx.createBuffer(numChannels, frameCount, sampleRate);
+  for (let ch = 0; ch < numChannels; ch++){
+    const oldData = audioBuffer.getChannelData(ch);
+    const newData = newBuf.getChannelData(ch);
+    for (let i = 0; i < frameCount; i++) newData[i] = oldData[i + startSample];
+  }
+
+  const wavBlob = bufferToWav(newBuf);
+  const url = URL.createObjectURL(wavBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cut_audio.wav';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  statusMsg.textContent = 'Exported selection as WAV';
+});
+
+/* WAV encoder (interleaves multi-channel). 16-bit PCM */
+function bufferToWav(buffer) {
+  const numChannels = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const format = 1; // PCM
+  const bitDepth = 16;
+  const bytesPerSample = bitDepth / 8;
+
+  const blockAlign = numChannels * bytesPerSample;
+  const byteLength = buffer.length * blockAlign;
+  const bufferLength = 44 + byteLength;
+  const arrayBuffer = new ArrayBuffer(bufferLength);
+  const view = new DataView(arrayBuffer);
+
+  /* RIFF identifier */
+  writeString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + byteLength, true);
+  writeString(view, 8, 'WAVE');
+  // fmt chunk
+  writeString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true); // chunkSize
+  view.setUint16(20, format, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitDepth, true);
+  // data chunk
+  writeString(view, 36, 'data');
+  view.setUint32(40, byteLength, true);
+
+  // write PCM samples
+  let offset = 44;
+  const interleaved = interleave(buffer);
+  for (let i = 0; i < interleaved.length; i++, offset += 2){
+    const s = Math.max(-1, Math.min(1, interleaved[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+
+  return new Blob([view], { type: 'audio/wav' });
+
+  function writeString(view, offset, str){
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  }
+  function interleave(buffer) {
+    const length = buffer.length;
+    const numChannels = buffer.numberOfChannels;
+    const result = new Float32Array(length * numChannels);
+    let idx = 0;
+    for (let i = 0; i < length; i++){
+      for (let ch = 0; ch < numChannels; ch++){
+        result[idx++] = buffer.getChannelData(ch)[i];
+      }
+    }
+    return result;
+  }
+}
+
+/* Zoom controls (very simple) */
+zoomIn.addEventListener('click', ()=>{ zoom = Math.min(8, zoom * 1.25); drawWaveform(); });
+zoomOut.addEventListener('click', ()=>{ zoom = Math.max(1, zoom / 1.25); drawWaveform(); });
+
+/* Keyboard shortcuts */
+window.addEventListener('keydown', (e)=>{
+  if (e.code === 'Space') { e.preventDefault(); if (playing) stopPlayback(); else playBtn.click(); }
+  if (e.key === 'ArrowLeft') { startTime = Math.max(0, startTime - 0.1); updateSelectionUI(); }
+  if (e.key === 'ArrowRight') { endTime = Math.min(audioBuffer?.duration || 0, endTime + 0.1); updateSelectionUI(); }
+});
+
+/* Initial UI update */
+updateSelectionUI();
+</script>
+</body>
+</html>
